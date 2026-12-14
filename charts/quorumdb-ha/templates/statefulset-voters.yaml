@@ -1,0 +1,120 @@
+{{- if lt (int .Values.voters.replicas) 3 }}
+{{- fail "HA deployment requires at least 3 voter replicas" }}
+{{- end }}
+{{- $fullname := include "quorumdb-ha.fullname" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "quorumdb-ha.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $fullname }}-hs
+  replicas: {{ sub (int .Values.voters.replicas) 1 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "quorumdb-ha.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      role: voter
+      bootstrap: "false"
+  template:
+    metadata:
+      labels:
+        {{- include "quorumdb-ha.labels" . | nindent 8 }}
+        role: voter
+        bootstrap: "false"
+    spec:
+      initContainers:
+        - name: wait-for-bootstrap
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              until curl -fsS http://{{ $fullname }}-bootstrap-0.{{ $fullname }}-hs:{{ .Values.service.httpPort }}/readyz; do
+                echo "Waiting for bootstrap node..."
+                sleep 2
+              done
+      securityContext:
+        runAsNonRoot: {{ .Values.security.runAsNonRoot }}
+        runAsUser: {{ .Values.security.runAsUser }}
+        fsGroup: {{ .Values.security.fsGroup }}
+      containers:
+        - name: quorumdb
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --node-id=$(HOSTNAME)
+            - --data-dir=/var/lib/quorumdb
+            - --http-addr=:{{ .Values.service.httpPort }}
+            - --http-advertise=http://$(HOSTNAME).{{ $fullname }}-hs:{{ .Values.service.httpPort }}
+            - --raft-addr=0.0.0.0:{{ .Values.service.raftPort }}
+            - --raft-advertise=$(HOSTNAME).{{ $fullname }}-hs:{{ .Values.service.raftPort }}
+            - --bootstrap=false
+            - --seeds=http://{{ $fullname }}-bootstrap-0.{{ $fullname }}-hs:{{ .Values.service.httpPort }}
+          env:
+            - name: HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: raft
+              containerPort: {{ .Values.service.raftPort }}
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/quorumdb
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    LEADER_HTTP=$(curl -fsS http://127.0.0.1:{{ .Values.service.httpPort }}/status 2>/dev/null | sed -n 's/.*"leader_http":"\([^"]*\)".*/\1/p')
+                    if [ -n "$LEADER_HTTP" ]; then
+                      curl -fsS -X POST "$LEADER_HTTP/remove" \
+                        -H 'Content-Type: application/json' \
+                        -d "{\"id\":\"$HOSTNAME\"}" \
+                        --max-time 10 || true
+                    fi
+          resources:
+            {{- toYaml .Values.voters.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.voters.pvc.storageClassName }}
+        storageClassName: {{ .Values.voters.pvc.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.voters.pvc.size }}

@@ -1,0 +1,32 @@
+{{- if and .Values.pdb.enabled (gt (int .Values.voters.replicas) 1) }}
+{{- $rep := int .Values.voters.replicas -}}
+{{- $maj := add (div $rep 2) 1 -}}
+{{- $fullname := include "quorumdb-ha.fullname" . -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-pdb
+  labels:
+    {{- include "quorumdb-ha.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ $maj }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "quorumdb-ha.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      bootstrap: "false"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-bootstrap-pdb
+  labels:
+    {{- include "quorumdb-ha.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "quorumdb-ha.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      bootstrap: "true"
+{{- end }}

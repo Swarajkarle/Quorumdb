@@ -1,0 +1,30 @@
+image:
+  repository: ghcr.io/quorumdb/quorumdb
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  httpPort: 8081
+  raftPort: 7001
+
+single:
+  replicas: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  pvc:
+    storageClassName: ""
+    size: 2Gi
+
+security:
+  runAsNonRoot: true
+  runAsUser: 1000
+  fsGroup: 1000
+
+nodeSelector: {}
+affinity: {}
+tolerations: []

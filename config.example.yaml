@@ -1,0 +1,35 @@
+# QuorumDB Configuration
+
+# Unique node identifier (must remain stable across restarts)
+node_id: "node1"
+
+# Directory for B+Tree storage and Raft state
+data_dir: "./data/node1"
+
+# Raft TCP bind address (host:port)
+raft_addr: "127.0.0.1:7001"
+
+# Optional Raft advertise address (defaults to raft_addr)
+raft_advertise: ""
+
+# HTTP API bind address
+http_addr: ":8081"
+
+# Optional HTTP advertise address for leader redirects (e.g., "127.0.0.1:8081")
+http_advertise: "127.0.0.1:8081"
+
+# Bootstrap a single-node cluster if no existing Raft state exists
+bootstrap: true
+
+# Comma-separated HTTP seed URLs for auto-join when bootstrap is false
+seeds: []
+
+# Timeout for linearizable read barrier on the leader
+barrier_timeout: "3s"
+
+# Timeout for Raft log application (writes)
+apply_timeout: "5s"
+
+# Raft snapshot interval and log threshold
+snapshot_interval: "30s"
+snapshot_threshold: 8192

@@ -1,0 +1,91 @@
+{{- if gt (int .Values.single.replicas) 1 }}
+{{- fail "quorumdb-single supports only 1 replica; use charts/quorumdb-ha for multi-node clusters." }}
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "quorumdb-single.fullname" . }}
+  labels:
+    {{- include "quorumdb-single.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ include "quorumdb-single.fullname" . }}-hs
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "quorumdb-single.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        {{- include "quorumdb-single.labels" . | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: {{ .Values.security.runAsNonRoot }}
+        runAsUser: {{ .Values.security.runAsUser }}
+        fsGroup: {{ .Values.security.fsGroup }}
+      containers:
+        - name: quorumdb
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --node-id=$(HOSTNAME)
+            - --data-dir=/var/lib/quorumdb
+            - --http-addr=:{{ .Values.service.httpPort }}
+            - --http-advertise=http://$(HOSTNAME).{{ include "quorumdb-single.fullname" . }}-hs:{{ .Values.service.httpPort }}
+            - --raft-addr=0.0.0.0:{{ .Values.service.raftPort }}
+            - --raft-advertise=$(POD_IP):{{ .Values.service.raftPort }}
+            - --bootstrap=true
+          env:
+            - name: HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+            - name: raft
+              containerPort: {{ .Values.service.raftPort }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/quorumdb
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.single.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.single.pvc.storageClassName }}
+        storageClassName: {{ .Values.single.pvc.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.single.pvc.size }}

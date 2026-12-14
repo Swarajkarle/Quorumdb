@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: quorumdb
+  namespace: quorumdb
+  labels:
+    app.kubernetes.io/name: quorumdb
+spec:
+  serviceName: quorumdb-hs
+  replicas: 3
+  podManagementPolicy: OrderedReady
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: quorumdb
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: quorumdb
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+        - name: quorumdb
+          image: ghcr.io/quorumdb/quorumdb:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              ORDINAL="${HOSTNAME##*-}"
+              if [ "$ORDINAL" = "0" ]; then
+                exec /usr/local/bin/quorumdb \
+                  --node-id="$HOSTNAME" \
+                  --data-dir=/var/lib/quorumdb \
+                  --http-addr=:8081 \
+                  --http-advertise="http://$HOSTNAME.quorumdb-hs.quorumdb.svc.cluster.local:8081" \
+                  --raft-addr=0.0.0.0:7001 \
+                  --raft-advertise="$HOSTNAME.quorumdb-hs.quorumdb.svc.cluster.local:7001" \
+                  --bootstrap=true
+              else
+                exec /usr/local/bin/quorumdb \
+                  --node-id="$HOSTNAME" \
+                  --data-dir=/var/lib/quorumdb \
+                  --http-addr=:8081 \
+                  --http-advertise="http://$HOSTNAME.quorumdb-hs.quorumdb.svc.cluster.local:8081" \
+                  --raft-addr=0.0.0.0:7001 \
+                  --raft-advertise="$HOSTNAME.quorumdb-hs.quorumdb.svc.cluster.local:7001" \
+                  --bootstrap=false \
+                  --seeds="http://quorumdb-0.quorumdb-hs.quorumdb.svc.cluster.local:8081"
+              fi
+          env:
+            - name: HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: http
+              containerPort: 8081
+            - name: raft
+              containerPort: 7001
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/quorumdb
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 10Gi

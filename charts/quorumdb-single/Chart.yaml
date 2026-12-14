@@ -1,0 +1,14 @@
+apiVersion: v2
+name: quorumdb-single
+description: Single-node QuorumDB deployment for development and testing
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - database
+  - key-value
+  - raft
+  - btree
+home: https://github.com/quorumdb/quorumdb
+sources:
+  - https://github.com/quorumdb/quorumdb

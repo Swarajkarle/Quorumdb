@@ -1,0 +1,79 @@
+services:
+  quorumdb-1:
+    build: .
+    container_name: quorumdb-1
+    command:
+      - --node-id=node1
+      - --data-dir=/var/lib/quorumdb
+      - --raft-addr=0.0.0.0:7001
+      - --raft-advertise=quorumdb-1:7001
+      - --http-addr=:8081
+      - --http-advertise=http://quorumdb-1:8081
+      - --bootstrap=true
+    ports:
+      - "8081:8081"
+      - "7001:7001"
+    volumes:
+      - quorumdb-1-data:/var/lib/quorumdb
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/readyz"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+    networks:
+      - quorum-net
+
+  quorumdb-2:
+    build: .
+    container_name: quorumdb-2
+    depends_on:
+      quorumdb-1:
+        condition: service_healthy
+    command:
+      - --node-id=node2
+      - --data-dir=/var/lib/quorumdb
+      - --raft-addr=0.0.0.0:7001
+      - --raft-advertise=quorumdb-2:7001
+      - --http-addr=:8081
+      - --http-advertise=http://quorumdb-2:8081
+      - --bootstrap=false
+      - --seeds=http://quorumdb-1:8081
+    ports:
+      - "8082:8081"
+      - "7002:7001"
+    volumes:
+      - quorumdb-2-data:/var/lib/quorumdb
+    networks:
+      - quorum-net
+
+  quorumdb-3:
+    build: .
+    container_name: quorumdb-3
+    depends_on:
+      quorumdb-1:
+        condition: service_healthy
+    command:
+      - --node-id=node3
+      - --data-dir=/var/lib/quorumdb
+      - --raft-addr=0.0.0.0:7001
+      - --raft-advertise=quorumdb-3:7001
+      - --http-addr=:8081
+      - --http-advertise=http://quorumdb-3:8081
+      - --bootstrap=false
+      - --seeds=http://quorumdb-1:8081
+    ports:
+      - "8083:8081"
+      - "7003:7001"
+    volumes:
+      - quorumdb-3-data:/var/lib/quorumdb
+    networks:
+      - quorum-net
+
+volumes:
+  quorumdb-1-data:
+  quorumdb-2-data:
+  quorumdb-3-data:
+
+networks:
+  quorum-net:
+    driver: bridge

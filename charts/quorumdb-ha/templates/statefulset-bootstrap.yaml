@@ -1,0 +1,95 @@
+{{- $fullname := include "quorumdb-ha.fullname" . -}}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-bootstrap
+  labels:
+    {{- include "quorumdb-ha.labels" . | nindent 4 }}
+  {{- if .Values.bootstrap.preventDeletion }}
+  annotations:
+    "helm.sh/resource-policy": keep
+  {{- end }}
+spec:
+  serviceName: {{ $fullname }}-hs
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "quorumdb-ha.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      role: voter
+      bootstrap: "true"
+  updateStrategy:
+    type: OnDelete
+  template:
+    metadata:
+      labels:
+        {{- include "quorumdb-ha.labels" . | nindent 8 }}
+        role: voter
+        bootstrap: "true"
+    spec:
+      securityContext:
+        runAsNonRoot: {{ .Values.security.runAsNonRoot }}
+        runAsUser: {{ .Values.security.runAsUser }}
+        fsGroup: {{ .Values.security.fsGroup }}
+      containers:
+        - name: quorumdb
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --node-id=$(HOSTNAME)
+            - --data-dir=/var/lib/quorumdb
+            - --http-addr=:{{ .Values.service.httpPort }}
+            - --http-advertise=http://$(HOSTNAME).{{ $fullname }}-hs:{{ .Values.service.httpPort }}
+            - --raft-addr=0.0.0.0:{{ .Values.service.raftPort }}
+            - --raft-advertise=$(HOSTNAME).{{ $fullname }}-hs:{{ .Values.service.raftPort }}
+            - --bootstrap=true
+          env:
+            - name: HOSTNAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: raft
+              containerPort: {{ .Values.service.raftPort }}
+            - name: http
+              containerPort: {{ .Values.service.httpPort }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/quorumdb
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.voters.resources | nindent 12 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- if .Values.voters.pvc.storageClassName }}
+        storageClassName: {{ .Values.voters.pvc.storageClassName | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.voters.pvc.size }}

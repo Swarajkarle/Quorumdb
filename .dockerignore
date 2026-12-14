@@ -1,0 +1,11 @@
+.git
+.github
+bin/
+data/
+*.db
+*.out
+*.test
+.DS_Store
+charts/
+deploy/
+docs/

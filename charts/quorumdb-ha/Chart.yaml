@@ -1,0 +1,14 @@
+apiVersion: v2
+name: quorumdb-ha
+description: High-availability multi-node QuorumDB Raft cluster (minimum 3 voters)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - database
+  - key-value
+  - raft
+  - high-availability
+home: https://github.com/quorumdb/quorumdb
+sources:
+  - https://github.com/quorumdb/quorumdb
